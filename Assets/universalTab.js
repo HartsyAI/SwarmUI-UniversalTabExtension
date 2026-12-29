@@ -1,8 +1,8 @@
-/**
- * Initializes the application after the DOM is fully loaded.
- * Adds event listeners and prepares the first universal tab.
- */
-document.addEventListener('DOMContentLoaded', function () {
+/** Saved tabs require a Swarm session, which is created after the page loads. */
+sessionReadyCallbacks.push(function () {
+    if (!permissions.hasPermission('universal_tab_data')) {
+        return;
+    }
     /**
      * Creates the HTML for a new tab button.
      * @param {string} tabId - The unique identifier for the tab.
@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', function () {
         console.log(`Creating tab button with Name: ${tabName} and ID: ${tabId}`);
         return `
             <li class="nav-item" role="presentation">
-                <a class="nav-link" id="${tabId}-button" data-bs-toggle="tab" href="#${tabId}" role="tab" aria-controls="${tabId}" aria-selected="false">${tabName}</a>
+                <a class="nav-link" id="${tabId}-button" data-bs-toggle="tab" href="#${tabId}" role="tab" aria-controls="${tabId}" aria-selected="false">${escapeHtmlNoBr(tabName)}</a>
             </li>
         `;
     }
@@ -22,29 +22,29 @@ document.addEventListener('DOMContentLoaded', function () {
      * Creates the HTML for a new tab content section with an iframe.
      * @param {string} tabId - The unique identifier for the tab.
      * @param {string} tabName - The display name of the tab.
-     * @param {string} [iframeUrl='https://hartsy.ai'] - The URL to be displayed in the iframe.
+     * @param {string} iframeUrl - The saved URL, or empty for a new tab.
      * @returns {string} HTML string for the tab content.
      */
-    function createTabContent(tabId, tabName = 'New Tab', iframeUrl = 'https://hartsy.ai') {
+    function createTabContent(tabId, tabName, iframeUrl) {
         return `
         <div class="tab-pane" id="${tabId}" role="tabpanel" aria-labelledby="${tabId}-button">
-            <div class="card" style="position: relative;" id="${tabId}">
+            <div class="card" style="position: relative;">
                 <div class="card-body">
-                    <div id="settingsPanel-${tabId}" class="settings-panel" style="display:none; position:absolute; top:20px; right:10px; z-index:1000; background-color: inherit; border:1px solid #ccc; padding:10px;">
+                    <div id="settingsPanel-${tabId}" class="settings-panel" style="display:${iframeUrl ? 'none' : 'block'}; position:absolute; top:55px; right:10px; z-index:1000; background-color: var(--background-soft); border:1px solid #ccc; padding:10px;">
                         <div>
                             <label for="tabNameInput-${tabId}">Tab Name:</label>
-                            <input type="text" id="tabNameInput-${tabId}" class="form-control" value="${tabName}" placeholder="Enter tab name">
+                            <input type="text" id="tabNameInput-${tabId}" class="form-control" value="${escapeHtmlNoBr(tabName)}" placeholder="Enter tab name">
                         </div>
                         <div>
                             <label for="iframeUrlInput-${tabId}">Tab URL:</label>
-                            <input type="url" id="iframeUrlInput-${tabId}" class="form-control" value="${iframeUrl}" placeholder="Enter URL">
+                            <input type="url" id="iframeUrlInput-${tabId}" class="form-control" value="${escapeHtmlNoBr(iframeUrl)}" placeholder="Enter URL">
                         </div>
                         <button id="saveSettingsButton-${tabId}" class="basic-button translate">Save</button>
                         <button id="addNewTabButton-${tabId}" class="basic-button translate">Add New Tab</button>
                         <button id="deleteTabButton-${tabId}" class="basic-button btn-danger translate">Delete Tab</button>
                     </div>
                     <button id="settingsToggleButton-${tabId}" class="btn btn-secondary" style="position:absolute; top:10px; right:10px; z-index:1000;">⚙️</button>
-                    <iframe id="universalIframe-${tabId}" src="${iframeUrl}" style="height: 100vh; width: 100vw;"></iframe>
+                    <iframe id="universalIframe-${tabId}" data-url="${escapeHtmlNoBr(iframeUrl)}" style="height: 100vh; width: 100%;"></iframe>
                 </div>
             </div>
         </div>
@@ -55,9 +55,16 @@ document.addEventListener('DOMContentLoaded', function () {
      * Updates an existing tab or adds a new one if it doesn't exist.
      * @param {string} tabId - The unique identifier for the tab.
      * @param {string} [tabName='New Tab'] - The display name of the tab.
-     * @param {string} [iframeUrl='https://example.com'] - The URL to be displayed in the iframe.
+     * @param {string} [iframeUrl=''] - The URL to be loaded when the tab is opened.
      */
-    function updateOrAddTab(tabId, tabName = 'New Tab', iframeUrl = 'https://example.com') {
+    function updateOrAddTab(tabId, tabName = 'New Tab', iframeUrl = '') {
+        if (!/^UniversalTab-[\w-]+$/.test(tabId) || document.getElementById(tabId)) {
+            return;
+        }
+        // The old default homepage refuses framing. Show the setup form instead.
+        if (!/^https?:\/\//i.test(iframeUrl) || /^https:\/\/hartsy\.ai\/?$/i.test(iframeUrl)) {
+            iframeUrl = '';
+        }
         // Ensure the Utilities tab content container exists
         const utilitiesTab = document.getElementById('utilities_tab');
         if (!utilitiesTab) {
@@ -78,7 +85,13 @@ document.addEventListener('DOMContentLoaded', function () {
         } else {
             console.error('Tab content container not found.');
         }
-        // Add event listeners to the new tab's buttons
+        // Do not contact saved sites in hidden tabs or reload them when switching back.
+        const iframe = document.getElementById(`universalIframe-${tabId}`);
+        document.getElementById(`${tabId}-button`).addEventListener('shown.bs.tab', () => {
+            if (!iframe.hasAttribute('src') && iframe.dataset.url) {
+                iframe.src = iframe.dataset.url;
+            }
+        });
         document.getElementById(`settingsToggleButton-${tabId}`).addEventListener('click', () => toggleSettingsPanel(tabId));
         document.getElementById(`saveSettingsButton-${tabId}`).addEventListener('click', () => saveSettings(tabId));
         document.getElementById(`addNewTabButton-${tabId}`).addEventListener('click', () => addNewTab());
@@ -92,7 +105,8 @@ document.addEventListener('DOMContentLoaded', function () {
     function addNewTab() {
         const newTabId = 'UniversalTab-' + Date.now(); // Generate unique tab ID
         console.log('Creating new tab with ID:', newTabId);
-        updateOrAddTab(newTabId, 'New Tab', 'https://hartsy.ai');
+        updateOrAddTab(newTabId);
+        document.getElementById(`${newTabId}-button`).click();
     }
 
     /**
@@ -124,13 +138,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 tabs.push({
                     id: tabId,
                     name: tabButton.textContent,
-                    url: iframe.src
+                    url: iframe.dataset.url
                 });
             }
         });
-        await genericRequest('SaveTabs', {
-            data: JSON.stringify(tabs)
-        });
+        await new Promise(resolve => genericRequest('SaveTabs', { data: JSON.stringify(tabs) }, resolve, 0, error => {
+            showError(error);
+            resolve();
+        }));
     }
 
     /**
@@ -165,16 +180,16 @@ document.addEventListener('DOMContentLoaded', function () {
                         });
                     } else {
                         // No saved tabs, create default tab
-                        updateOrAddTab('UniversalTab-1', 'UniversalTab', 'https://hartsy.ai');
+                        updateOrAddTab('UniversalTab-1', 'UniversalTab');
                     }
                 } catch (e) {
                     console.error('Error loading saved tabs:', e);
                     // If loading fails, create a default tab
-                    updateOrAddTab('UniversalTab-1', 'UniversalTab', 'https://hartsy.ai');
+                    updateOrAddTab('UniversalTab-1', 'UniversalTab');
                 }
             } else {
                 // No saved tabs, create default tab
-                updateOrAddTab('UniversalTab-1', 'UniversalTab', 'https://hartsy.ai');
+                updateOrAddTab('UniversalTab-1', 'UniversalTab');
             }
         });
     }
@@ -188,7 +203,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const tabContent = document.getElementById(tabId);
         // If this is the active tab, activate another tab first
         if (tabButton.querySelector('.nav-link.active')) {
-            const otherTab = document.querySelector('.nav-link:not(.active)');
+            const otherTab = document.querySelector('#utilitiestablist .nav-link:not(.active)');
             if (otherTab) {
                 otherTab.click();
             }
@@ -199,9 +214,9 @@ document.addEventListener('DOMContentLoaded', function () {
         // Save the updated tabs
         await saveTabsToStorage();
         // If no tabs left, create a default one
-        const remainingTabs = document.querySelectorAll('.tab-pane');
+        const remainingTabs = document.querySelectorAll('#utilities_tab iframe[id^="universalIframe-"]');
         if (remainingTabs.length === 0) {
-            updateOrAddTab('UniversalTab-1', 'UniversalTab', 'https://hartsy.ai');
+            updateOrAddTab('UniversalTab-1', 'UniversalTab');
         }
     }
 
@@ -233,7 +248,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 // Update the iframe URL
                 const iframe = document.getElementById(`universalIframe-${tabId}`);
                 if (iframe) {
+                    iframe.dataset.url = iframeUrl;
                     iframe.src = iframeUrl;
+                    document.getElementById(`settingsPanel-${tabId}`).style.display = 'none';
                 }
                 // Save the updated tabs
                 await saveTabsToStorage();

@@ -27,7 +27,6 @@ The UniversalTab Extension for SwarmUI allows you to add new tabs that are iFram
 - Add your local LLM interface.
 - Add SwarmUI documentation pages.
 - Photopea for image editing.
-- Huggingface or Hartsy.AI for model downloads and image uploads.
 - Literally anything you want that supports iFrames.
 
 > [!WARNING]
@@ -41,7 +40,7 @@ The UniversalTab Extension for SwarmUI allows you to add new tabs that are iFram
 * Tabs persist across refreshes and restarts
 * Settings panel for each tab to customize name and URL
 * Add, edit, and delete tabs dynamically
-* Default page is set to the Hartsy.AI homepage
+* New tabs open with a setup form. Saved sites load when you open their tab.
 * Automatic URL validation to ensure iFrame compatibility
 * Safe tab deletion with automatic default tab creation if all tabs are removed
 
@@ -81,7 +80,7 @@ If you prefer to install manually:
 
 1. Navigate to the "Utilities" tab in SwarmUI
 2. Click on the "UniversalTab" sub-tab
-3. Use the settings icon (⚙️) to:
+3. Enter a name and the URL of a site that allows embedding, then click **Save**. Use the settings icon (⚙️) to:
    - Edit tab name and URL
    - Add new tabs
    - Delete tabs
