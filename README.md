@@ -41,8 +41,8 @@ The UniversalTab Extension for SwarmUI allows you to add new tabs that are iFram
 * Settings panel for each tab to customize name and URL
 * Add, edit, and delete tabs dynamically
 * New tabs open with a setup form. Saved sites load when you open their tab.
-* Automatic URL validation to ensure iFrame compatibility
-* Safe tab deletion with automatic default tab creation if all tabs are removed
+* Server-side checks for sites that block embedding
+* An empty setup form for editors when there are no saved tabs
 
 > [!NOTE]
 > Future Features:
@@ -71,25 +71,28 @@ Before you install the UniversalTab Extension, ensure that you have SwarmUI inst
 If you prefer to install manually:
 
 1. Close your SwarmUI instance and navigate to the `SwarmUI/src/Extensions` directory
-2. Clone the UniversalTab repository: `git clone https://github.com/your-repo/SwarmUI-UniversalTab`
-3. Run `update-windows.bat` or `update-linuxmac.sh` to recompile SwarmUI
-4. Restart your SwarmUI instance and refresh your browser
+2. Run `git clone https://github.com/HartsyAI/SwarmUI-UniversalTabExtension.git`
+3. Restart your SwarmUI instance and refresh your browser
 
 ## Usage
 --------
 
-1. Navigate to the "Utilities" tab in SwarmUI
-2. Click on the "UniversalTab" sub-tab
-3. Enter a name and the URL of a site that allows embedding, then click **Save**. Use the settings icon (⚙️) to:
-   - Edit tab name and URL
-   - Add new tabs
-   - Delete tabs
-4. Changes are automatically saved and will persist across sessions
+1. Open **Utilities** and select a saved website. If the list is empty, editors see a **UniversalTab** setup form.
+2. To add a site, use the setup form or open **⚙️ → Add New Tab**. Enter a name and an HTTP or HTTPS URL, then click **Save**. A blank tab is a local draft.
+3. Use **⚙️** to edit a tab or choose **Delete Tab**. Changes apply after the server confirms the save. If a request fails, the previous settings remain in place and you can retry.
 
 ## Configuration
 ----------------
 
-The UniversalTab Extension saves its configuration automatically. No manual configuration is required. Your tabs and their settings will be preserved across sessions.
+**Tabs are shared across the SwarmUI server.** Saving replaces the shared list in display order. Other users see changes when they reload SwarmUI. Only add sites you trust and keep private links and access tokens out of URLs.
+
+On a new installation, users with `utilities_tab` and `universal_tab_data` can view saved tabs. Editors also need `universal_tab_data_admin` to save the shared list and `universal_url_validation` to check URLs. Both editing permissions default to administrators. SwarmUI keeps existing role assignments during upgrades. Review these permissions under **Server → Users & Permissions** after updating.
+
+### Network access
+
+Loading the saved list only contacts your SwarmUI server. When an editor saves a new or changed URL, the server sends an HTTP `HEAD` request to the site to check its response and `X-Frame-Options` header. Some sites reject `HEAD` or enforce other framing restrictions in the browser.
+
+Your browser loads a website when you open its tab, or after you successfully change the URL of the visible tab. Switching away keeps an already loaded page running. For local services, remember that the server checks the URL from its own network and each viewer opens it from theirs. A `localhost` URL points to each machine separately.
 
 ## Troubleshooting
 -----------------
