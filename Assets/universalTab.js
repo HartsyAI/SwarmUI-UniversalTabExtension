@@ -1,5 +1,5 @@
 /** Saved tabs require a Swarm session, which is created after the page loads. */
-sessionReadyCallbacks.push(async function () {
+sessionReadyCallbacks.push(async function initializeUniversalTabs() {
     if (!permissions.hasPermission('utilities_tab,universal_tab_data')) {
         return;
     }
@@ -12,6 +12,8 @@ sessionReadyCallbacks.push(async function () {
     let canEdit = permissions.hasPermission('universal_tab_data_admin,universal_url_validation');
     let firstBuiltin = tabList.firstElementChild;
     let tabs = new Map();
+    let savedIds = new Set();
+    let expectedData;
     let saving = false;
 
     /** Swarm reports both transport failures and API errors through the error callback. */
@@ -58,10 +60,6 @@ sessionReadyCallbacks.push(async function () {
                 }
                 ids.add(id);
             }
-            // Older releases used this non-embeddable homepage as the default setup placeholder.
-            if (/^https:\/\/hartsy\.ai\/?$/i.test(tab.url)) {
-                tab.url = '';
-            }
         }
         return saved;
     }
@@ -80,6 +78,13 @@ sessionReadyCallbacks.push(async function () {
     /** Add one pane in saved order. Only editors get the shared settings controls. */
     function addTab(tab) {
         let { id, name, url } = tab;
+        // Hide the old automatic homepage without discarding it on an unrelated save.
+        if ((name == 'UniversalTab' || name == 'New Tab') && /^https:\/\/hartsy\.ai\/?$/i.test(url)) {
+            url = '';
+        }
+        if (!url && !canEdit) {
+            return;
+        }
         tabs.set(id, tab);
         let nav = document.createElement('li');
         nav.className = 'nav-item';
@@ -125,7 +130,11 @@ sessionReadyCallbacks.push(async function () {
         });
         getRequiredElementById(`deleteTabButton-${id}`).onclick = () => saveChange(id, null);
         getRequiredElementById(`addNewTabButton-${id}`).onclick = () => {
-            let newId = `UniversalTab-${Date.now()}`;
+            let suffix = Date.now();
+            while (tabs.has(`UniversalTab-${suffix}`)) {
+                suffix++;
+            }
+            let newId = `UniversalTab-${suffix}`;
             addTab({ id: newId, name: translate('New Tab'), url: '' });
             getRequiredElementById(`${newId}-button`).click();
         };
@@ -147,6 +156,11 @@ sessionReadyCallbacks.push(async function () {
     /** Submit a proposed list first. A rejected edit or deletion leaves the old site and the editable fields intact. */
     async function saveChange(id, replacement) {
         if (saving || !canEdit) {
+            return;
+        }
+        if (!replacement && !savedIds.has(id)) {
+            tabs.delete(id);
+            removeTab(id);
             return;
         }
         saving = true;
@@ -171,12 +185,15 @@ sessionReadyCallbacks.push(async function () {
             else {
                 proposed.delete(id);
             }
-            // Blank setup forms are local drafts. Unopened sites still have their saved URLs.
-            let saved = [...proposed.values()].filter(tab => tab.url);
-            let result = await request('SaveTabs', { data: JSON.stringify(saved) });
+            // Exclude local drafts but preserve previously saved blank or legacy setup entries.
+            let saved = [...proposed.values()].filter(tab => tab.id == id || savedIds.has(tab.id));
+            let data = JSON.stringify(saved);
+            let result = await request('SaveTabs', { data, expectedData });
             if (!result?.success) {
                 throw new Error(translate('The server did not confirm the tab changes.'));
             }
+            expectedData = result.data ?? data;
+            savedIds = new Set(saved.map(tab => tab.id));
             tabs = proposed;
             if (!replacement) {
                 removeTab(id);
@@ -209,10 +226,10 @@ sessionReadyCallbacks.push(async function () {
         if (!result?.success || typeof result.data != 'string') {
             throw new Error(translate('Could not load shared tabs.'));
         }
+        expectedData = result.data;
         for (let tab of parseTabs(result.data)) {
-            if (tab.url || canEdit) {
-                addTab(tab);
-            }
+            savedIds.add(tab.id);
+            addTab(tab);
         }
         if (!tabs.size && canEdit) {
             addTab({ id: 'UniversalTab-1', name: 'UniversalTab', url: '' });
@@ -222,6 +239,9 @@ sessionReadyCallbacks.push(async function () {
     }
     catch (error) {
         delete tabList.dataset.universalTabs;
+        if (!tabs.size) {
+            getRequiredElementById('utilitiestabbutton').addEventListener('shown.bs.tab', initializeUniversalTabs, { once: true });
+        }
         showError(`${translate('Could not load shared tabs.')} ${error.message}`);
     }
 });

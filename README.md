@@ -79,7 +79,9 @@ If you prefer to install manually:
 
 1. Open **Utilities** and select a saved website. If the list is empty, editors see a **UniversalTab** setup form.
 2. To add a site, use the setup form or open **⚙️ → Add New Tab**. Enter a name and an HTTP or HTTPS URL, then click **Save**. A blank tab is a local draft.
-3. Use **⚙️** to edit a tab or choose **Delete Tab**. Changes apply after the server confirms the save. If a request fails, the previous settings remain in place and you can retry.
+3. Use **⚙️** to edit a tab or choose **Delete Tab**. Changes apply after the server confirms the save. Deleting a local draft leaves the shared list untouched.
+
+If the shared list fails to load, reopen **Utilities** to retry. If another editor saved changes first, copy any pending edits and reload SwarmUI before trying again. Older default Hartsy placeholders stay unloaded until configured.
 
 ## Configuration
 ----------------

@@ -134,23 +134,45 @@ namespace Hartsy.Extensions.UniversalTabExtension.WebAPI
         }
 
         /// <summary>Replaces the server-wide list after validating every record.</summary>
-        [API.APIDescription("Replaces the shared UniversalTab list in display order. An empty array removes all saved tabs.",
-            "\"success\": true, \"message\": \"Tabs saved successfully\"")]
+        [API.APIDescription("Replaces the shared UniversalTab list in display order. An empty array removes all saved tabs. Pass the previously returned data to detect concurrent edits.",
+            "\"success\": true, \"message\": \"Tabs saved successfully\", \"data\": \"[]\"")]
         public static Task<JObject> SaveTabs(
-            [API.APIParameter("JSON-encoded array of objects with unique UniversalTab IDs, nonempty names and HTTP(S) URLs. An empty URL denotes a setup placeholder.")] string data)
+            [API.APIParameter("JSON-encoded array of objects with unique UniversalTab IDs, nonempty names and HTTP(S) URLs. An empty URL denotes a setup placeholder.")] string data,
+            [API.APIParameter("The data returned by LoadSavedTabs or the last successful SaveTabs. Optional for older clients.")] string expectedData = null)
         {
             if (!TryReadTabs(data, out string normalized))
             {
                 return Task.FromResult(new JObject { ["success"] = false, ["error"] = "Invalid UniversalTab list. Check the names, tab IDs and website URLs." });
             }
-            if (Program.NoPersist || !Program.Sessions.GenericSharedUser.MayCreateSessions)
+            User shared = Program.Sessions.GenericSharedUser;
+            if (Program.NoPersist || !shared.MayCreateSessions)
             {
                 return Task.FromResult(new JObject { ["success"] = false, ["error"] = "This server cannot persist shared tab settings." });
             }
             try
             {
-                Program.Sessions.GenericSharedUser.SaveGenericData("UniversalTab", "SavedTabs", normalized);
-                return Task.FromResult(new JObject { ["success"] = true, ["message"] = "Tabs saved successfully" });
+                lock (shared.UserLock)
+                {
+                    string current = shared.GetGenericData("UniversalTab", "SavedTabs") ?? "[]";
+                    if (!TryReadTabs(current, out string existing))
+                    {
+                        return Task.FromResult(new JObject { ["success"] = false, ["error"] = "The saved UniversalTab list is invalid. Check the shared settings before editing." });
+                    }
+                    // A retry after a lost response may already match the stored list.
+                    if (existing != normalized)
+                    {
+                        if (expectedData is not null && expectedData != existing)
+                        {
+                            return Task.FromResult(new JObject { ["success"] = false, ["error"] = "The shared tabs changed in another session. Copy your edits and reload SwarmUI before trying again." });
+                        }
+                        shared.SaveGenericData("UniversalTab", "SavedTabs", normalized);
+                        if (shared.GetGenericData("UniversalTab", "SavedTabs") != normalized)
+                        {
+                            return Task.FromResult(new JObject { ["success"] = false, ["error"] = "Failed to save shared tabs." });
+                        }
+                    }
+                }
+                return Task.FromResult(new JObject { ["success"] = true, ["message"] = "Tabs saved successfully", ["data"] = normalized });
             }
             catch (Exception ex)
             {
